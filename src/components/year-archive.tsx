@@ -81,58 +81,44 @@ export function YearArchive() {
           <span id="progressBar" />
         </div>
         <header className="topbar">
-          <div className="topbar-inner">
-            <a className="brand" href="#top" aria-label="К началу">
-              <img className="brand-star" src="/year/star-chrome.webp" alt="" />
-              <span className="brand-copy">
-                <b>YEAR RECAP</b>
-                <span>ARCHIVE · 2026–2027</span>
-              </span>
-            </a>
-            <nav className="nav" aria-label="Навигация по истории">
-              <button className="nav-out" id="logout" type="button">
-                Выйти
-              </button>
-            </nav>
-          </div>
+          <button className="nav-out" id="logout" type="button">
+            Выйти
+          </button>
         </header>
-        <div id="dots" aria-hidden="true" />
+        <div id="dots" />
 
         <main id="top">
           <div className="wrap">
-            <section className="cover-page" id="cover" aria-labelledby="heroTitle">
-              <div className="cover-copy">
-                <h1 id="heroTitle">
-                  <span className="gold-word">ИТОГИ</span>
-                  <br />
-                  <span className="white-word">ГОДА</span>
-                </h1>
-                <p className="cover-edition">2026 — 2027 | Ноябрь•Декабрь</p>
-                <p className="cover-nick">ананасынаркоманы</p>
-                <button className="primary-link" id="openArchive" type="button">
-                  ОТКРЫТЬ <span className="arrow">↗</span>
+            <section className="cover-page cover-maket" id="cover" aria-labelledby="heroTitle">
+              <h1 id="heroTitle" className="sr-only">
+                Итоги года 2026 2027
+              </h1>
+              <div className="cover-frame">
+                <img className="cover-shot" src="/year/cover-sent.png" alt="" />
+                <button className="cover-hit" id="openArchive" type="button">
+                  ОТКРЫТЬ
                 </button>
-              </div>
-              <div className="cover-art" aria-label="2026">
-                <img className="ornament flake" src="/year/flake-a.webp" alt="" />
-                <img className="ornament star" src="/year/star-gold.webp" alt="" />
-                <img className="year-art year-photo" src="/year/year-2026.webp" alt="2026" />
               </div>
             </section>
 
             <div id="archivePage" className="deck maket" hidden>
               <canvas id="recapCanvas" width={1600} height={2000} hidden />
               <section className="screen is-active tone" id="numbers">
-                <div className="ghost" aria-hidden="true">26</div>
                 <p className="rv">За такой короткий промежуток времени вы написали друг другу целых</p>
-                <div className="big gold count rv" data-to="33370">0</div>
-                <p className="rv">сообщений</p>
+                <div className="count-block rv">
+                  <div className="big gold count display-num" data-to="33370">
+                    0
+                  </div>
+                  <p className="count-caption">сообщений</p>
+                </div>
               </section>
               <section className="screen tone" id="laughs">
-                <p className="rv">из них содержали</p>
-                <h2 className="rv">АХЫХЫ ЗВЖСЖ</h2>
-                <div className="big gold count rv" data-to="2526">0</div>
-                <div className="glass joke rv"><span>зая, рот сильна бобо?(</span></div>
+                <div className="big gold count display-num rv" data-to="2526">
+                  0
+                </div>
+                <p className="rv">сообщений содержали</p>
+                <h2 className="rv">АХЫХЫЗВЖСЖ</h2>
+                <p className="joke-plain rv">зая, рот сильна бобо?(</p>
               </section>
               <section className="screen tone" id="beginning">
                 <h2 className="rv">С чего всё началось?</h2>
@@ -145,11 +131,10 @@ export function YearArchive() {
                 </div>
               </section>
               <section className="screen tone" id="word-section">
-                <div className="ghost" aria-hidden="true">Б</div>
                 <h2 className="rv">Слово года</h2>
                 <p className="rv">Этим словом можно описать ваш год</p>
                 <div className="big gold word-hero rv">БЛЯТЬ</div>
-                <p className="rv"><span className="big gold count" data-to="1353">0</span> использований</p>
+                <p className="word-times rv">1 353 раз</p>
               </section>
               <section className="screen tone" id="inside">
                 <h2 className="rv">Самые популярные фразы</h2>
@@ -161,7 +146,6 @@ export function YearArchive() {
                 <p className="rv lead">Вопросы, за которыми, наверное, скрывалось куда больше смысла, чем просто рофл. Ну или вы просто долбоёбы, хз.</p>
                 <div className="q-list">
                   <div className="glass q rv">мы че встр?</div>
-                  <div className="glass q rv">почему нельзя ебать детей.</div>
                   <div className="glass q rv">давай инцест брат?</div>
                   <div className="glass q rv">рот до сих пор болит?</div>
                   <div className="glass q rv">что тебе больше нравится, ебать или быть выебанным?</div>
@@ -169,13 +153,14 @@ export function YearArchive() {
               </section>
               <section className="screen tone" id="achievement">
                 <p className="rv kicker">МОМЕНТ ГОДА</p>
-                <h2 className="rv">Главное достижение года</h2>
-                <img className="moment rv" src="/year/IMG_8970.jpeg" alt="Картинка момента года" />
+                <h2 className="rv gold-title">ГЛАВНОЕ ДОСТИЖЕНИЕ ГОДА</h2>
+                <div className="glass moment-frame rv">
+                  <img className="moment" src="/year/IMG_8970.jpeg" alt="Картинка момента года" />
+                </div>
                 <p className="rv hit">МОГНУЛИ ВСЕХ ПИДОРОВ</p>
                 <p className="rv">Люди пешки, скибидидопдоп, пельмешке.</p>
               </section>
               <section className="screen tone" id="facts">
-                <div className="ghost" aria-hidden="true">?</div>
                 <h2 className="rv">Ни одной сплетни<br />не прошло мимо вас</h2>
                 <div className="line rv" />
                 <p className="rv fact-line">вы общались тупа на языке фактов</p>
@@ -184,10 +169,13 @@ export function YearArchive() {
                 <h2 className="rv dox-lines">А помните группу<br />под названием<br /><span className="gold">«ДОКС СВАТ»</span>?</h2>
                 <p className="rv lead">Вы активничали в ней целых 3 дня, но так и не добились появления новой пары — Хуш и Алёна. Теперь им, пожалуй, потребуется только психолог.</p>
                 <button className="glass pill gb rv" id="psych" type="button">скинуться на психолога</button>
+                <p className="donate" id="donate" hidden>
+                  СПАСИБО ЗА ДОНАТ
+                </p>
               </section>
               <section className="screen tone" id="family">
                 <img className="heart-hands rv" src="/year/heart-hands.webp" alt="" />
-                <h2 className="rv">Вы не одни</h2>
+                <h2 className="rv gold-title">ВЫ НЕ ОДНИ</h2>
                 <p className="rv">Удочерив Полину, вы обрели семью и создали собственный семейный чат.</p>
               </section>
               <section className="screen tone" id="future-letters">
@@ -195,9 +183,9 @@ export function YearArchive() {
                 <p className="rv">Прикинь, ты можешь написать письма в будущее… ахует</p>
                 <div className="glass form rv">
                   <div className="tabs" id="letterTabs" role="tablist">
-                    <button className="tab pill on" type="button" data-letter="self">Письмо себе</button>
-                    <button className="tab pill" type="button" data-letter="each">Письмо друг другу</button>
-                    <button className="tab pill" type="button" data-letter="shared">Общее письмо</button>
+                    <button className="tab pill on" type="button" data-letter="self">себе</button>
+                    <button className="tab pill" type="button" data-letter="each">друг другу</button>
+                    <button className="tab pill" type="button" data-letter="shared">общее</button>
                   </div>
                   <textarea id="letterBody" placeholder="мяу мяу мяу" />
                   <div className="vers" id="letterVersions" />
@@ -207,18 +195,29 @@ export function YearArchive() {
                   </div>
                   <span className="letters-status" id="lettersStatus" aria-live="polite" />
                 </div>
-                <p className="rv deadline">Писать, править и отправлять можно до 00:00 7 января 2027 года. Письма придут к вам в 00:00 1 января 2028 года на вашу эл. почту, указанную в логине</p>
+                <p className="rv deadline">Писать, править и отправлять письма можно до 00:00 7 января 2027 года. Письма придут к вам в 00:00 1 января 2028 года на вашу эл. почту, указанную в логине.</p>
               </section>
               <section className="screen tone" id="finale">
                 <div id="sky" aria-hidden="true" />
-                <p className="gold kicker wdp"><span className="wd" style={{ ["--i" as string]: "0" }}>И</span> <span className="wd" style={{ ["--i" as string]: "1" }}>САМОЕ</span> <span className="wd" style={{ ["--i" as string]: "2" }}>ГЛАВНОЕ</span></p>
-                <h2 className="wdp"><span className="wd" style={{ ["--i" as string]: "3" }}>Этот</span> <span className="wd" style={{ ["--i" as string]: "4" }}>Новый</span> <span className="wd" style={{ ["--i" as string]: "5" }}>год</span> <span className="wd" style={{ ["--i" as string]: "6" }}>мы</span> <span className="wd" style={{ ["--i" as string]: "7" }}>встретили</span> <span className="wd" style={{ ["--i" as string]: "8" }}>вместе.</span></h2>
+                <p className="gold kicker">И САМОЕ ГЛАВНОЕ</p>
+                <h2>Этот Новый год мы встретили вместе.</h2>
                 <canvas id="finaleCanvas" className="finale-canvas rv" aria-label="Котята идут к ёлке" />
-                <p className="gold fin-line wdp" id="finalMessage"><span className="wd" style={{ ["--i" as string]: "9" }}>ЕЩЁ</span> <span className="wd" style={{ ["--i" as string]: "10" }}>ОДИН</span> <span className="wd" style={{ ["--i" as string]: "11" }}>ГОД,</span> <span className="wd" style={{ ["--i" as string]: "12" }}>КОТОРЫЙ</span> <span className="wd" style={{ ["--i" as string]: "13" }}>МЫ</span> <span className="wd" style={{ ["--i" as string]: "14" }}>СДЕЛАЕМ</span> <span className="wd" style={{ ["--i" as string]: "15" }}>ОСОБЕННЫМ</span></p>
-                <p className="fin-line wdp" id="finalAfter"><span className="wd" style={{ ["--i" as string]: "16" }}>И</span> <span className="wd" style={{ ["--i" as string]: "17" }}>пусть</span> <span className="wd" style={{ ["--i" as string]: "18" }}>впереди</span> <span className="wd" style={{ ["--i" as string]: "19" }}>будет</span> <span className="wd" style={{ ["--i" as string]: "20" }}>ещё</span> <span className="wd" style={{ ["--i" as string]: "21" }}>больше</span> <span className="wd" style={{ ["--i" as string]: "22" }}>поводов</span> <span className="wd" style={{ ["--i" as string]: "23" }}>быть</span> <span className="wd" style={{ ["--i" as string]: "24" }}>счастливыми.</span></p>
-                <button className="paw-button" id="paw" type="button" disabled aria-label="Открыть письмо"><img src="/year/paw.webp" alt="" /></button>
-                <p className="gold archive-mark">ARCHIVE•2026–2027</p>
-                <button className="glass pill gb" id="downloadRecap" type="button">Скачать картинку с итогами</button>
+                <p className="gold fin-line" id="finalMessage">
+                  {"ЕЩЁ ОДИН ГОД, КОТОРЫЙ МЫ СДЕЛАЕМ ОСОБЕННЫМ".split("").map((ch, index) => (
+                    <span className="ch" key={index} style={{ ["--i" as string]: String(index) }}>
+                      {ch}
+                    </span>
+                  ))}
+                </p>
+                <p className="fin-line" id="finalAfter">
+                  И пусть впереди будет ещё больше поводов быть счастливыми.
+                </p>
+                <a className="recap-download" href="/year/itogi-card.png" download="itogi-goda.png">
+                  скачать пнг с вашими итогами года
+                </a>
+                <button className="paw-button" id="paw" type="button" disabled aria-label="Открыть письмо">
+                  <img src="/year/paw-anim.webp" alt="" />
+                </button>
               </section>
             </div>
           </div>

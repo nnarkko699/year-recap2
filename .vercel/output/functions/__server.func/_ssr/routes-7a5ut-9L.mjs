@@ -1,8 +1,39 @@
-import { r as __toESM } from "../_runtime.mjs";
-import { Wt as require_react, y as require_jsx_runtime } from "../_libs/@tanstack/react-router+[...].mjs";
-// node_modules/.nitro/vite/services/ssr/assets/routes-Bftkjfjy.js
+import { o as __toESM } from "../_runtime.mjs";
+import { Kt as require_react, d as require_jsx_runtime } from "../_libs/@tanstack/react-router+[...].mjs";
+import { r as signOut, t as authClient } from "./client-CUr4kPB-.mjs";
+import { a as getServerFnById, i as TSS_SERVER_FUNCTION, r as createServerFn } from "./ssr.mjs";
+import { t as authMiddleware } from "./middleware-VurReezg.mjs";
+// node_modules/.nitro/vite/services/ssr/assets/routes-7a5ut-9L.js
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_jsx_runtime = require_jsx_runtime();
+var createSsrRpc = (functionId) => {
+	const url = "/_serverFn/" + functionId;
+	const serverFnMeta = { id: functionId };
+	const fn = async (...args) => {
+		return (await getServerFnById(functionId, { origin: "server" }))(...args);
+	};
+	return Object.assign(fn, {
+		url,
+		serverFnMeta,
+		[TSS_SERVER_FUNCTION]: true
+	});
+};
+var TABS = [
+	"self",
+	"each",
+	"shared"
+];
+var listLetters = createServerFn({ method: "GET" }).middleware([authMiddleware]).handler(createSsrRpc("4bcdf264c3c3c0239a06394c27ddd240dc37fef3c74ee46b0f4ab7ee811c5fd8"));
+var saveLetter = createServerFn({ method: "POST" }).middleware([authMiddleware]).validator((input) => {
+	const tab = input?.tab;
+	const body = typeof input?.body === "string" ? input.body.trim() : "";
+	if (!TABS.includes(tab)) throw new Error("Неизвестная вкладка");
+	if (!body || body.length > 4e3) throw new Error("Напишите текст письма");
+	return {
+		tab,
+		body
+	};
+}).handler(createSsrRpc("aada7e07c031a052bf203f8a532d68cd05f3d19e158fd02fff1c280517153b5d"));
 var RANKS = [
 	[
 		"БЛИН",
@@ -35,7 +66,6 @@ var LETTER_KEYS = {
 	each: "Письмо друг другу",
 	shared: "Общее письмо"
 };
-var STORE = "year-recap-letters-preview-v2";
 var DEADLINE = Date.parse("2027-01-07T00:00:00+03:00");
 var SEND_AT = "1 января 2028, 00:00, Москва";
 var $$ = (sel) => [...document.querySelectorAll(sel)];
@@ -140,6 +170,7 @@ function bootYearArchive() {
 			requestAnimationFrame(() => site.classList.add("ready"));
 			sessionSet("archive-open", "1");
 			sessionSet("archive-email", email);
+			loadLetters();
 			initReveals();
 			playFinalWhenSeen();
 		};
@@ -161,8 +192,30 @@ function bootYearArchive() {
 				err.textContent = "Введите пароль";
 				return;
 			}
-			passInput.value = "";
-			openSite(email);
+			const submit = loginForm.querySelector("button[type=submit]");
+			if (submit) submit.disabled = true;
+			(async () => {
+				const signed = await authClient.signIn.email({
+					email,
+					password
+				});
+				if (signed.error) {
+					const created = await authClient.signUp.email({
+						email,
+						password,
+						name: email.split("@")[0] || "гость"
+					});
+					if (created.error) {
+						const message = created.error.message || signed.error.message || "";
+						err.textContent = /password/i.test(message) ? "Пароль должен быть не короче 8 символов" : "Неверный пароль";
+						if (submit) submit.disabled = false;
+						return;
+					}
+				}
+				passInput.value = "";
+				if (submit) submit.disabled = false;
+				openSite(email);
+			})();
 		});
 		const revealObserver = !reduceMotion && "IntersectionObserver" in window ? new IntersectionObserver((entries) => {
 			for (const entry of entries) if (entry.isIntersecting) {
@@ -291,46 +344,18 @@ function bootYearArchive() {
 			"each",
 			"shared"
 		];
-		const emptyBook = () => ({
-			email: sessionGet("archive-email") || "",
-			tabs: {
-				self: [],
-				each: [],
-				shared: []
-			}
-		});
-		const readBook = () => {
-			const book = emptyBook();
-			try {
-				const raw = JSON.parse(localStorage.getItem(STORE) || "null");
-				if (!raw) return book;
-				if (raw.tabs) {
-					tabIds.forEach((id) => {
-						book.tabs[id] = Array.isArray(raw.tabs[id]) ? raw.tabs[id] : [];
-					});
-					book.email = raw.email || book.email;
-					return book;
-				}
-				if (Array.isArray(raw.versions)) {
-					const key = raw.to && tabIds.includes(raw.to) ? raw.to : "self";
-					book.tabs[key] = raw.versions;
-					book.email = raw.email || book.email;
-				}
-			} catch {}
-			return book;
+		const tabs = {
+			self: [],
+			each: [],
+			shared: []
 		};
-		const writeBook = (book) => {
-			try {
-				localStorage.setItem(STORE, JSON.stringify(book));
-			} catch {}
-		};
-		let book = readBook();
 		let tab = "self";
+		let mailTo = "";
 		const paintLetter = () => {
 			const locked = Date.now() >= DEADLINE;
-			const versions = book.tabs[tab] || [];
+			const versions = tabs[tab] || [];
 			tabButtons.forEach((button) => button.classList.toggle("on", button.dataset.letter === tab));
-			if (field) field.value = versions.at(-1)?.text || "";
+			if (field) field.value = "";
 			if (saveButton) {
 				saveButton.textContent = versions.length ? "Сохранить изменения" : "Отправить";
 				saveButton.disabled = locked;
@@ -345,9 +370,23 @@ function bootYearArchive() {
 				button.textContent = `письмо ${index + 1}`;
 				button.addEventListener("click", () => {
 					if (field) field.value = version.text;
+					if (saveButton) saveButton.textContent = "Сохранить изменения";
 				});
 				versionsBox.append(button);
 			});
+		};
+		const loadLetters = async () => {
+			try {
+				const rows = await listLetters();
+				tabIds.forEach((id) => {
+					tabs[id] = [];
+				});
+				rows.forEach((row) => {
+					if (!tabs[row.tab]) tabs[row.tab] = [];
+					tabs[row.tab].push({ text: row.body });
+				});
+			} catch {}
+			paintLetter();
 		};
 		tabButtons.forEach((button) => {
 			button.addEventListener("click", () => {
@@ -356,7 +395,7 @@ function bootYearArchive() {
 			});
 		});
 		saveButton?.addEventListener("click", () => {
-			if (!field) return;
+			if (!field || !saveButton) return;
 			if (Date.now() >= DEADLINE) {
 				if (status) status.textContent = "Срок написания писем завершён.";
 				saveButton.disabled = true;
@@ -367,25 +406,30 @@ function bootYearArchive() {
 				if (status) status.textContent = "Напишите текст письма.";
 				return;
 			}
-			const email = sessionGet("archive-email") || book.email;
-			if (!email) {
-				if (status) status.textContent = "Нет почты из входа.";
-				return;
-			}
-			book.email = email;
-			const versions = book.tabs[tab] || [];
+			const versions = tabs[tab] || [];
 			if (versions.at(-1)?.text === value) {
 				if (status) status.textContent = "Текст тот же. Измените его, чтобы сохранить новую версию.";
 				return;
 			}
-			versions.push({
-				text: value,
-				saved: (/* @__PURE__ */ new Date()).toISOString()
+			saveButton.disabled = true;
+			saveLetter({ data: {
+				tab,
+				body: value
+			} }).then((result) => {
+				saveButton.disabled = Date.now() >= DEADLINE;
+				if (!result.ok) {
+					if (status) status.textContent = result.reason === "same" ? "Текст тот же. Измените его, чтобы сохранить новую версию." : "Срок написания писем завершён.";
+					return;
+				}
+				mailTo = result.email || mailTo || sessionGet("archive-email") || "";
+				versions.push({ text: value });
+				tabs[tab] = versions;
+				paintLetter();
+				if (status) status.textContent = `${LETTER_KEYS[tab] || "Письмо"} уйдёт ${SEND_AT} на ${mailTo}.`;
+			}).catch(() => {
+				saveButton.disabled = false;
+				if (status) status.textContent = "Не удалось отправить. Войдите ещё раз.";
 			});
-			book.tabs[tab] = versions;
-			writeBook(book);
-			paintLetter();
-			if (status) status.textContent = `${LETTER_KEYS[tab] || "Письмо"} уйдёт ${SEND_AT} на ${email}.`;
 		});
 		document.querySelector("#skipLetters")?.addEventListener("click", () => {
 			const deck = document.querySelector("#archivePage");
@@ -403,7 +447,17 @@ function bootYearArchive() {
 		});
 		paintLetter();
 		document.querySelector("#psych")?.addEventListener("click", (event) => {
-			event.currentTarget.classList.toggle("plain");
+			event.currentTarget.classList.add("pressed");
+			const note = document.querySelector("#donate");
+			if (!note) return;
+			note.hidden = false;
+			note.classList.remove("play");
+			note.offsetWidth;
+			note.classList.add("play");
+			window.setTimeout(() => {
+				note.hidden = true;
+				note.classList.remove("play");
+			}, 2400);
 		});
 		document.querySelector("#openArchive")?.addEventListener("click", () => {
 			const cover = document.querySelector("#cover");
@@ -420,9 +474,6 @@ function bootYearArchive() {
 				});
 				site.classList.add("archive-open");
 			}, reduceMotion ? 0 : 420);
-		});
-		document.querySelector("#downloadRecap")?.addEventListener("click", () => {
-			drawPoster();
 		});
 		document.querySelector("#closePoster")?.addEventListener("click", () => {
 			const overlay = document.querySelector("#posterOverlay");
@@ -521,7 +572,6 @@ function bootYearArchive() {
 			const T_W0 = 900;
 			const WALK = 3300;
 			const T_SIT = 4200;
-			const FR = 190;
 			const T_FW = 6670;
 			const rand = (a, b) => a + Math.random() * (b - a);
 			const flakes = Array.from({ length: 110 }, () => ({
@@ -587,9 +637,13 @@ function bootYearArchive() {
 				});
 				if (reduceMotion) {
 					t0 -= 1e5;
+					line1.classList.add("wave");
+					line2.classList.add("show");
 					armPaw();
 					return;
 				}
+				timers.push(window.setTimeout(() => line1.classList.add("wave"), 4700));
+				timers.push(window.setTimeout(() => line2.classList.add("show"), 6300));
 				for (let i = 0; i < 9; i += 1) timers.push(window.setTimeout(burst, T_FW + i * 650));
 				timers.push(window.setTimeout(armPaw, 8870));
 			};
@@ -605,24 +659,12 @@ function bootYearArchive() {
 				ctx.setTransform(k, 0, 0, k, 0, 0);
 				ctx.imageSmoothingQuality = "high";
 				ctx.clearRect(0, 0, W, H);
-				const sky = ctx.createLinearGradient(0, 0, 0, H);
-				sky.addColorStop(0, "#050d09");
-				sky.addColorStop(1, "#0c1d15");
-				ctx.fillStyle = sky;
-				ctx.fillRect(0, 0, W, H);
-				const lamp = ctx.createRadialGradient(260, 340, 6, 260, 390, 280);
-				lamp.addColorStop(0, "rgba(255, 228, 168, .62)");
-				lamp.addColorStop(.45, "rgba(255, 206, 120, .16)");
-				lamp.addColorStop(1, "rgba(255, 206, 120, 0)");
-				ctx.fillStyle = lamp;
-				ctx.fillRect(0, 0, W, H);
-				const wash = ctx.createRadialGradient(W / 2, H * .42, 20, W / 2, H * .5, 340);
-				wash.addColorStop(0, "rgba(255, 214, 140, .14)");
-				wash.addColorStop(1, "rgba(255, 214, 140, 0)");
-				ctx.fillStyle = wash;
-				ctx.fillRect(0, 0, W, H);
+				ctx.save();
+				ctx.translate(W / 2, 420);
+				ctx.scale(1.46, 1.46);
+				ctx.translate(-260, -420);
 				ctx.globalAlpha = Math.min(1, t / 700);
-				ctx.drawImage(tree, TX, TY);
+				ctx.drawImage(treePlate, TX, TY);
 				spark.forEach((dot) => {
 					const alpha = .28 + .72 * Math.abs(Math.sin(t / 420 + dot.p));
 					ctx.globalAlpha = Math.min(1, t / 700) * alpha;
@@ -635,25 +677,24 @@ function bootYearArchive() {
 				});
 				ctx.shadowBlur = 0;
 				ctx.globalAlpha = 1;
-				if (t >= T_SIT) {
-					const frame = 3 + Math.min(12, Math.floor((t - T_SIT) / FR));
-					part(sheet, frame % 4 * TW, (frame >> 2) * TH, TW, TH, 0, 0);
-				} else if (t >= T_W0) {
-					const e = (t - T_W0) / WALK;
-					const distance = 290 * (1 - e * (2 - e) * .85 - .15 * e);
-					const phase = (t - T_W0) / 170;
-					const pose = [
+				if (t >= T_W0) {
+					const walking = t < T_SIT;
+					const e = walking ? (t - T_W0) / WALK : 1;
+					const distance = walking ? 290 * (1 - e * (2 - e) * .85 - .15 * e) : 18;
+					const phase = walking ? (t - T_W0) / 170 : 0;
+					const pose = walking ? [
 						0,
 						1,
 						2,
 						1
-					][Math.floor(phase) % 4] ?? 0;
-					const bob = -Math.abs(Math.sin(phase * Math.PI)) * 2.5;
+					][Math.floor(phase) % 4] ?? 0 : 1;
+					const bob = walking ? -Math.abs(Math.sin(phase * Math.PI)) * 2.5 : 0;
 					const black = boxes[pose].b;
 					const white = boxes[pose].w;
 					part(sheet, pose % 4 * TW + black[0], (pose >> 2) * TH + black[1], black[2] - black[0], black[3] - black[1], 191 - distance - (black[2] - black[0]), 239 - (black[3] - black[1]) + bob);
 					part(sheet, pose % 4 * TW + white[0], (pose >> 2) * TH + white[1], white[2] - white[0], white[3] - white[1], 206 + distance, 237 - (white[3] - white[1]) + bob);
 				}
+				ctx.restore();
 				fireworks = fireworks.filter((sparkle) => (sparkle.l += dt) < sparkle.L);
 				ctx.globalCompositeOperation = "lighter";
 				fireworks.forEach((sparkle) => {
@@ -704,7 +745,26 @@ function bootYearArchive() {
 			});
 			sheet.src = "/year/finale-sheet.png";
 			tree.src = "/year/finale-tree.png";
+			const knockBlack = (img, width, height) => {
+				const plate = document.createElement("canvas");
+				plate.width = width;
+				plate.height = height;
+				const pen = plate.getContext("2d");
+				if (!pen) return img;
+				pen.drawImage(img, 0, 0, width, height);
+				const pixels = pen.getImageData(0, 0, width, height);
+				const data = pixels.data;
+				for (let i = 0; i < data.length; i += 4) {
+					const max = Math.max(data[i], data[i + 1], data[i + 2]);
+					if (max < 22) data[i + 3] = 0;
+					else if (max < 48) data[i + 3] = Math.round((max - 22) / 26 * data[i + 3]);
+				}
+				pen.putImageData(pixels, 0, 0);
+				return plate;
+			};
+			let treePlate = tree;
 			Promise.all([sheet.decode(), tree.decode()]).then(() => {
+				treePlate = knockBlack(tree, tree.naturalWidth, tree.naturalHeight);
 				fit();
 				ready = true;
 				started = true;
@@ -737,6 +797,59 @@ function bootYearArchive() {
 					dots.append(mark);
 				});
 				paintDots(0);
+			}
+			if (dots) {
+				let dragging = false;
+				const jump = (index) => {
+					const list = screens();
+					const screen = list[index];
+					if (!screen || deck.hidden) return;
+					list.forEach((node) => node.classList.remove("is-active"));
+					deck.scrollTo({
+						top: screen.offsetTop,
+						behavior: "auto"
+					});
+					screen.classList.add("is-active");
+					paintDots(index);
+				};
+				const scrub = (clientY) => {
+					const rect = dots.getBoundingClientRect();
+					const ratio = rect.height ? (clientY - rect.top) / rect.height : 0;
+					const list = screens();
+					const index = Math.round(Math.min(1, Math.max(0, ratio)) * Math.max(0, list.length - 1));
+					jump(index);
+				};
+				const pointY = (event) => {
+					if ("touches" in event && event.touches[0]) return event.touches[0].clientY;
+					return event.clientY;
+				};
+				const onDown = (event) => {
+					dragging = true;
+					scrub(pointY(event));
+				};
+				const onMove = (event) => {
+					if (!dragging) return;
+					scrub(pointY(event));
+				};
+				const onUp = () => {
+					dragging = false;
+				};
+				dots.addEventListener("mousedown", onDown);
+				dots.addEventListener("touchstart", onDown);
+				dots.addEventListener("mousemove", onMove);
+				dots.addEventListener("touchmove", onMove);
+				dots.addEventListener("mouseup", onUp);
+				dots.addEventListener("mouseleave", onUp);
+				dots.addEventListener("touchend", onUp);
+				cleanups.push(() => {
+					dots.removeEventListener("mousedown", onDown);
+					dots.removeEventListener("touchstart", onDown);
+					dots.removeEventListener("mousemove", onMove);
+					dots.removeEventListener("touchmove", onMove);
+					dots.removeEventListener("mouseup", onUp);
+					dots.removeEventListener("mouseleave", onUp);
+					dots.removeEventListener("touchend", onUp);
+				});
 			}
 			const go = (dir) => {
 				const letters = document.querySelector("#letterPage");
@@ -842,16 +955,20 @@ function bootYearArchive() {
 		cleanups.push(() => removeEventListener("keydown", onKey));
 		document.querySelector("#logout")?.addEventListener("click", () => {
 			sessionSet("archive-open", "0");
-			const site = document.querySelector("#site");
-			const login = document.querySelector("#login");
-			if (site) {
-				site.hidden = true;
-				site.classList.remove("ready", "archive-open");
-			}
-			if (login) login.hidden = false;
-			window.scrollTo({ top: 0 });
+			signOut("/").catch(() => {
+				const site = document.querySelector("#site");
+				const login = document.querySelector("#login");
+				if (site) {
+					site.hidden = true;
+					site.classList.remove("ready", "archive-open");
+				}
+				if (login) login.hidden = false;
+			});
 		});
-		if (sessionGet("archive-open") === "1") openSite(sessionGet("archive-email") || "");
+		authClient.getSession().then((session) => {
+			const email = session.data?.user?.email;
+			if (email) openSite(email);
+		});
 		return () => {
 			dead = true;
 			EventTarget.prototype.addEventListener = originalAdd;
@@ -864,111 +981,6 @@ function bootYearArchive() {
 	} finally {
 		EventTarget.prototype.addEventListener = originalAdd;
 	}
-}
-async function drawPoster() {
-	const canvas = document.querySelector("#recapCanvas");
-	if (!canvas) return;
-	const ctx = canvas.getContext("2d");
-	if (!ctx) return;
-	const pen = ctx;
-	await document.fonts.ready.catch(() => void 0);
-	const tree = new Image();
-	tree.src = "/year/tree-gold.jpg";
-	await tree.decode().catch(() => void 0);
-	const W = canvas.width;
-	const H = canvas.height;
-	const bg = ctx.createLinearGradient(0, 0, W, H);
-	bg.addColorStop(0, "#07110f");
-	bg.addColorStop(.55, "#14251f");
-	bg.addColorStop(1, "#080f0e");
-	ctx.fillStyle = bg;
-	ctx.fillRect(0, 0, W, H);
-	const glow = ctx.createRadialGradient(W * .78, H * .22, 20, W * .78, H * .22, 850);
-	glow.addColorStop(0, "rgba(218,190,132,.22)");
-	glow.addColorStop(1, "rgba(218,190,132,0)");
-	ctx.fillStyle = glow;
-	ctx.fillRect(0, 0, W, H);
-	for (let i = 0; i < 130; i += 1) {
-		const x = i * 137 % W;
-		const y = i * 271 % H;
-		ctx.fillStyle = i % 5 === 0 ? "rgba(240,207,139,.65)" : "rgba(222,233,223,.28)";
-		ctx.beginPath();
-		ctx.arc(x, y, i % 4 + 1, 0, Math.PI * 2);
-		ctx.fill();
-	}
-	const gold = ctx.createLinearGradient(0, 180, W, 480);
-	gold.addColorStop(0, "#fff0c7");
-	gold.addColorStop(.45, "#d5ad69");
-	gold.addColorStop(1, "#fff1c9");
-	ctx.textAlign = "center";
-	ctx.fillStyle = "#e7d4aa";
-	ctx.font = "600 34px Manrope, sans-serif";
-	pen.letterSpacing = "12px";
-	ctx.fillText("YEAR RECAP", W / 2, 125);
-	pen.letterSpacing = "0px";
-	ctx.fillStyle = gold;
-	ctx.font = "700 250px Georgia, serif";
-	ctx.shadowColor = "rgba(226,190,118,.28)";
-	ctx.shadowBlur = 45;
-	ctx.fillText("2026", W / 2, 400);
-	ctx.shadowBlur = 0;
-	ctx.fillStyle = "#d8e1d8";
-	ctx.font = "500 34px Manrope, sans-serif";
-	ctx.fillText("ARCHIVE  •  2026–2027", W / 2, 470);
-	ctx.strokeStyle = "rgba(229,201,146,.42)";
-	ctx.lineWidth = 2;
-	ctx.beginPath();
-	ctx.moveTo(170, 530);
-	ctx.lineTo(W - 170, 530);
-	ctx.stroke();
-	[
-		["33 370", "СООБЩЕНИЙ"],
-		["2 526", "АХЫХЫЗВЖСЖ"],
-		["1 353", "РАЗ — СЛОВО ГОДА"]
-	].forEach((row, index) => {
-		const y = 670 + index * 170;
-		ctx.fillStyle = gold;
-		ctx.font = "700 96px Georgia, serif";
-		ctx.fillText(row[0], W / 2, y);
-		ctx.fillStyle = "#c4d0c7";
-		ctx.font = "500 28px Manrope, sans-serif";
-		ctx.fillText(row[1], W / 2, y + 48);
-	});
-	ctx.fillStyle = "#e8d6b3";
-	ctx.font = "600 64px Georgia, serif";
-	ctx.fillText("БЛЯТЬ", W / 2, 1220);
-	ctx.fillStyle = "#aebdb2";
-	ctx.font = "24px Manrope, sans-serif";
-	ctx.fillText("СЛОВО ГОДА", W / 2, 1266);
-	ctx.fillStyle = "#e8d6b3";
-	ctx.font = "500 26px Manrope, sans-serif";
-	ctx.fillText("БЛИН   ·   ЛЮБЛЮ   ·   ЗАЯ / ЗАЙ", W / 2, 1348);
-	ctx.fillText("Я ТЕБЯ ЛЮБЛЮ   ·   ВСЁ ПОД КОНТРОЛЕМ", W / 2, 1390);
-	if (tree.complete && tree.naturalWidth) {
-		const tw = 460;
-		const th = tw * (tree.naturalHeight / tree.naturalWidth);
-		ctx.drawImage(tree, W - tw - 70, H - th - 150, tw, th);
-	}
-	ctx.fillStyle = "#e6d2a9";
-	ctx.font = "italic 28px Georgia, serif";
-	ctx.fillText("любимому Аббасику от ариня нящко", W / 2, 1920);
-	const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
-	if (!blob) return;
-	const url = URL.createObjectURL(blob);
-	const shot = document.querySelector("#posterShot");
-	const overlay = document.querySelector("#posterOverlay");
-	if (shot && overlay) {
-		if (shot.dataset.url) URL.revokeObjectURL(shot.dataset.url);
-		shot.src = url;
-		shot.dataset.url = url;
-		overlay.hidden = false;
-		return;
-	}
-	const link = document.createElement("a");
-	link.href = url;
-	link.download = "our-year-recap-2026.png";
-	link.click();
-	window.setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 function YearArchive() {
 	(0, import_react.useEffect)(() => {
@@ -1135,100 +1147,88 @@ function YearArchive() {
 				}),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("header", {
 					className: "topbar",
-					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "topbar-inner",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("a", {
-							className: "brand",
-							href: "#top",
-							"aria-label": "К началу",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-								className: "brand-star",
-								src: "/year/star-chrome.webp",
-								alt: ""
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-								className: "brand-copy",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("b", { children: "YEAR RECAP" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "ARCHIVE · 2026–2027" })]
-							})]
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("nav", {
-							className: "nav",
-							"aria-label": "Навигация по истории",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								className: "nav-out",
-								id: "logout",
-								type: "button",
-								children: "Выйти"
-							})
-						})]
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+						className: "nav-out",
+						id: "logout",
+						type: "button",
+						children: "Выйти"
 					})
 				}),
-				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-					id: "dots",
-					"aria-hidden": "true"
-				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { id: "dots" }),
 				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("main", {
 					id: "top",
 					children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "wrap",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
-							className: "cover-page",
+							className: "cover-page cover-maket",
 							id: "cover",
 							"aria-labelledby": "heroTitle",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "cover-copy",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h1", {
-										id: "heroTitle",
-										children: [
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "gold-word",
-												children: "ИТОГИ"
-											}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("br", {}),
-											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "white-word",
-												children: "ГОДА"
-											})
-										]
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "cover-edition",
-										children: "2026 — 2027 | Ноябрь•Декабрь"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "cover-nick",
-										children: "ананасынаркоманы"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										className: "primary-link",
-										id: "openArchive",
-										type: "button",
-										children: ["ОТКРЫТЬ ", /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "arrow",
-											children: "↗"
-										})]
-									})
-								]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "cover-art",
-								"aria-label": "2026",
-								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-										className: "ornament flake",
-										src: "/year/flake-a.webp",
-										alt: ""
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-										className: "ornament star",
-										src: "/year/star-gold.webp",
-										alt: ""
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-										className: "year-art year-photo",
-										src: "/year/year-2026.webp",
-										alt: "2026"
-									})
-								]
-							})]
+							children: [
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "cover-stars",
+									"aria-hidden": "true",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { style: {
+											left: "12%",
+											top: "18%"
+										} }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { style: {
+											left: "78%",
+											top: "14%",
+											animationDelay: "-1.2s"
+										} }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { style: {
+											left: "88%",
+											top: "32%",
+											animationDelay: "-.4s"
+										} }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { style: {
+											left: "22%",
+											top: "72%",
+											animationDelay: "-2s"
+										} }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { style: {
+											left: "64%",
+											top: "78%",
+											animationDelay: "-.8s"
+										} }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { style: {
+											left: "46%",
+											top: "10%",
+											animationDelay: "-1.7s"
+										} }),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("i", { style: {
+											left: "8%",
+											top: "46%",
+											animationDelay: "-2.4s"
+										} })
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h1", {
+									id: "heroTitle",
+									className: "cover-stack",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "cover-year",
+											children: "2026"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "cover-mid",
+											children: "ИТОГИ ГОДА"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "cover-year",
+											children: "2027"
+										})
+									]
+								}),
+								/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									className: "cover-open",
+									id: "openArchive",
+									type: "button",
+									children: "ОТКРЫТЬ"
+								})
+							]
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							id: "archivePage",
 							className: "deck maket",
@@ -1243,47 +1243,41 @@ function YearArchive() {
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
 									className: "screen is-active tone",
 									id: "numbers",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "ghost",
-											"aria-hidden": "true",
-											children: "26"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-											className: "rv",
-											children: "За такой короткий промежуток времени вы написали друг другу целых"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "big gold count rv",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: "rv",
+										children: "За такой короткий промежуток времени вы написали друг другу целых"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "count-block rv",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "big gold count display-num",
 											"data-to": "33370",
 											children: "0"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-											className: "rv",
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "count-caption",
 											children: "сообщений"
-										})
-									]
+										})]
+									})]
 								}),
 								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
 									className: "screen tone",
 									id: "laughs",
 									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-											className: "rv",
-											children: "из них содержали"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-											className: "rv",
-											children: "АХЫХЫ ЗВЖСЖ"
-										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "big gold count rv",
+											className: "big gold count display-num rv",
 											"data-to": "2526",
 											children: "0"
 										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "glass joke rv",
-											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "зая, рот сильна бобо?(" })
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "rv",
+											children: "сообщений содержали"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
+											className: "rv",
+											children: "АХЫХЫЗВЖСЖ"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "joke-plain rv",
+											children: "зая, рот сильна бобо?("
 										})
 									]
 								}),
@@ -1320,11 +1314,6 @@ function YearArchive() {
 									className: "screen tone",
 									id: "word-section",
 									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "ghost",
-											"aria-hidden": "true",
-											children: "Б"
-										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
 											className: "rv",
 											children: "Слово года"
@@ -1337,13 +1326,9 @@ function YearArchive() {
 											className: "big gold word-hero rv",
 											children: "БЛЯТЬ"
 										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
-											className: "rv",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "big gold count",
-												"data-to": "1353",
-												children: "0"
-											}), " использований"]
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "word-times rv",
+											children: "1 353 раз"
 										})
 									]
 								}),
@@ -1389,10 +1374,6 @@ function YearArchive() {
 												}),
 												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 													className: "glass q rv",
-													children: "почему нельзя ебать детей."
-												}),
-												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-													className: "glass q rv",
 													children: "давай инцест брат?"
 												}),
 												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
@@ -1416,13 +1397,16 @@ function YearArchive() {
 											children: "МОМЕНТ ГОДА"
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-											className: "rv",
-											children: "Главное достижение года"
+											className: "rv gold-title",
+											children: "ГЛАВНОЕ ДОСТИЖЕНИЕ ГОДА"
 										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-											className: "moment rv",
-											src: "/year/IMG_8970.jpeg",
-											alt: "Картинка момента года"
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "glass moment-frame rv",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+												className: "moment",
+												src: "/year/IMG_8970.jpeg",
+												alt: "Картинка момента года"
+											})
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 											className: "rv hit",
@@ -1438,11 +1422,6 @@ function YearArchive() {
 									className: "screen tone",
 									id: "facts",
 									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "ghost",
-											"aria-hidden": "true",
-											children: "?"
-										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
 											className: "rv",
 											children: [
@@ -1485,6 +1464,12 @@ function YearArchive() {
 											id: "psych",
 											type: "button",
 											children: "скинуться на психолога"
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "donate",
+											id: "donate",
+											hidden: true,
+											children: "СПАСИБО ЗА ДОНАТ"
 										})
 									]
 								}),
@@ -1498,8 +1483,8 @@ function YearArchive() {
 											alt: ""
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
-											className: "rv",
-											children: "Вы не одни"
+											className: "rv gold-title",
+											children: "ВЫ НЕ ОДНИ"
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 											className: "rv",
@@ -1532,19 +1517,19 @@ function YearArchive() {
 															className: "tab pill on",
 															type: "button",
 															"data-letter": "self",
-															children: "Письмо себе"
+															children: "себе"
 														}),
 														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 															className: "tab pill",
 															type: "button",
 															"data-letter": "each",
-															children: "Письмо друг другу"
+															children: "друг другу"
 														}),
 														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 															className: "tab pill",
 															type: "button",
 															"data-letter": "shared",
-															children: "Общее письмо"
+															children: "общее"
 														})
 													]
 												}),
@@ -1579,7 +1564,7 @@ function YearArchive() {
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 											className: "rv deadline",
-											children: "Писать, править и отправлять можно до 00:00 7 января 2027 года. Письма придут к вам в 00:00 1 января 2028 года на вашу эл. почту, указанную в логине"
+											children: "Писать, править и отправлять письма можно до 00:00 7 января 2027 года. Письма придут к вам в 00:00 1 января 2028 года на вашу эл. почту, указанную в логине."
 										})
 									]
 								}),
@@ -1771,19 +1756,15 @@ function YearArchive() {
 											disabled: true,
 											"aria-label": "Открыть письмо",
 											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-												src: "/year/paw.webp",
+												src: "/year/paw-anim.webp",
 												alt: ""
 											})
 										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-											className: "gold archive-mark",
-											children: "ARCHIVE•2026–2027"
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											className: "glass pill gb",
-											id: "downloadRecap",
-											type: "button",
-											children: "Скачать картинку с итогами"
+										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("a", {
+											className: "recap-download",
+											href: "/year/itogi-card.png",
+											download: "itogi-goda.png",
+											children: "скачать пнг с вашими итогами года"
 										})
 									]
 								})

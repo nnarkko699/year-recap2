@@ -1,3 +1,6 @@
+import { authClient, signOut } from "@/lib/auth/client";
+import { listLetters, saveLetter } from "@/lib/letters";
+
 const RANKS: Array<[string, number, string]> = [
   ["БЛИН", 794, "раза"],
   ["ЛЮБЛЮ", 740, "раз"],
@@ -12,12 +15,10 @@ const LETTER_KEYS: Record<string, string> = {
   shared: "Общее письмо",
 };
 
-const STORE = "year-recap-letters-preview-v2";
 const DEADLINE = Date.parse("2027-01-07T00:00:00+03:00");
 const SEND_AT = "1 января 2028, 00:00, Москва";
 
-type LetterVersion = { text: string; saved: string };
-type LetterDraft = { to: string; email: string; versions: LetterVersion[] };
+type LetterVersion = { text: string };
 
 const $ = (sel: string) => document.querySelector(sel);
 const $$ = (sel: string) => [...document.querySelectorAll(sel)];
@@ -33,24 +34,6 @@ function sessionGet(key: string) {
 function sessionSet(key: string, value: string) {
   try {
     sessionStorage.setItem(key, value);
-  } catch {
-    /* private mode */
-  }
-}
-
-function readLetter(): LetterDraft | null {
-  try {
-    const raw = JSON.parse(localStorage.getItem(STORE) || "null") as LetterDraft | null;
-    if (!raw || !Array.isArray(raw.versions)) return null;
-    return raw;
-  } catch {
-    return null;
-  }
-}
-function writeLetter(entry: LetterDraft | null) {
-  try {
-    if (!entry) localStorage.removeItem(STORE);
-    else localStorage.setItem(STORE, JSON.stringify(entry));
   } catch {
     /* private mode */
   }
@@ -146,6 +129,7 @@ export function bootYearArchive() {
     requestAnimationFrame(() => site.classList.add("ready"));
     sessionSet("archive-open", "1");
     sessionSet("archive-email", email);
+    void loadLetters();
     initReveals();
     playFinalWhenSeen();
   };
@@ -168,8 +152,29 @@ export function bootYearArchive() {
       err.textContent = "Введите пароль";
       return;
     }
-    passInput.value = "";
-    openSite(email);
+    const submit = loginForm.querySelector<HTMLButtonElement>("button[type=submit]");
+    if (submit) submit.disabled = true;
+    void (async () => {
+      const signed = await authClient.signIn.email({ email, password });
+      if (signed.error) {
+        const created = await authClient.signUp.email({
+          email,
+          password,
+          name: email.split("@")[0] || "гость",
+        });
+        if (created.error) {
+          const message = created.error.message || signed.error.message || "";
+          err.textContent = /password/i.test(message)
+            ? "Пароль должен быть не короче 8 символов"
+            : "Неверный пароль";
+          if (submit) submit.disabled = false;
+          return;
+        }
+      }
+      passInput.value = "";
+      if (submit) submit.disabled = false;
+      openSite(email);
+    })();
   });
 
   const revealObserver =
@@ -310,49 +315,14 @@ export function bootYearArchive() {
   const saveButton = document.querySelector<HTMLButtonElement>("#saveFutureLetters");
   const field = document.querySelector<HTMLTextAreaElement>("#letterBody");
   const tabIds = ["self", "each", "shared"];
-  type LetterBook = { email: string; tabs: Record<string, LetterVersion[]> };
-  const emptyBook = (): LetterBook => ({
-    email: sessionGet("archive-email") || "",
-    tabs: { self: [], each: [], shared: [] },
-  });
-  const readBook = (): LetterBook => {
-    const book = emptyBook();
-    try {
-      const raw = JSON.parse(localStorage.getItem(STORE) || "null") as
-        | (LetterBook & LetterDraft)
-        | null;
-      if (!raw) return book;
-      if (raw.tabs) {
-        tabIds.forEach((id) => {
-          book.tabs[id] = Array.isArray(raw.tabs[id]) ? raw.tabs[id] : [];
-        });
-        book.email = raw.email || book.email;
-        return book;
-      }
-      if (Array.isArray(raw.versions)) {
-        const key = raw.to && tabIds.includes(raw.to) ? raw.to : "self";
-        book.tabs[key] = raw.versions;
-        book.email = raw.email || book.email;
-      }
-    } catch {
-      /* ignore broken storage */
-    }
-    return book;
-  };
-  const writeBook = (book: LetterBook) => {
-    try {
-      localStorage.setItem(STORE, JSON.stringify(book));
-    } catch {
-      /* private mode */
-    }
-  };
-  let book = readBook();
+  const tabs: Record<string, LetterVersion[]> = { self: [], each: [], shared: [] };
   let tab = "self";
+  let mailTo = "";
   const paintLetter = () => {
     const locked = Date.now() >= DEADLINE;
-    const versions = book.tabs[tab] || [];
+    const versions = tabs[tab] || [];
     tabButtons.forEach((button) => button.classList.toggle("on", button.dataset.letter === tab));
-    if (field) field.value = versions.at(-1)?.text || "";
+    if (field) field.value = "";
     if (saveButton) {
       saveButton.textContent = versions.length ? "Сохранить изменения" : "Отправить";
       saveButton.disabled = locked;
@@ -367,9 +337,25 @@ export function bootYearArchive() {
       button.textContent = `письмо ${index + 1}`;
       button.addEventListener("click", () => {
         if (field) field.value = version.text;
+        if (saveButton) saveButton.textContent = "Сохранить изменения";
       });
       versionsBox.append(button);
     });
+  };
+  const loadLetters = async () => {
+    try {
+      const rows = await listLetters();
+      tabIds.forEach((id) => {
+        tabs[id] = [];
+      });
+      rows.forEach((row) => {
+        if (!tabs[row.tab]) tabs[row.tab] = [];
+        tabs[row.tab].push({ text: row.body });
+      });
+    } catch {
+      /* signed out or db not ready yet */
+    }
+    paintLetter();
   };
   tabButtons.forEach((button) => {
     button.addEventListener("click", () => {
@@ -378,7 +364,7 @@ export function bootYearArchive() {
     });
   });
   saveButton?.addEventListener("click", () => {
-    if (!field) return;
+    if (!field || !saveButton) return;
     if (Date.now() >= DEADLINE) {
       if (status) status.textContent = "Срок написания писем завершён.";
       saveButton.disabled = true;
@@ -389,22 +375,34 @@ export function bootYearArchive() {
       if (status) status.textContent = "Напишите текст письма.";
       return;
     }
-    const email = sessionGet("archive-email") || book.email;
-    if (!email) {
-      if (status) status.textContent = "Нет почты из входа.";
-      return;
-    }
-    book.email = email;
-    const versions = book.tabs[tab] || [];
+    const versions = tabs[tab] || [];
     if (versions.at(-1)?.text === value) {
       if (status) status.textContent = "Текст тот же. Измените его, чтобы сохранить новую версию.";
       return;
     }
-    versions.push({ text: value, saved: new Date().toISOString() });
-    book.tabs[tab] = versions;
-    writeBook(book);
-    paintLetter();
-    if (status) status.textContent = `${LETTER_KEYS[tab] || "Письмо"} уйдёт ${SEND_AT} на ${email}.`;
+    saveButton.disabled = true;
+    void saveLetter({ data: { tab, body: value } })
+      .then((result) => {
+        saveButton.disabled = Date.now() >= DEADLINE;
+        if (!result.ok) {
+          if (status) {
+            status.textContent =
+              result.reason === "same"
+                ? "Текст тот же. Измените его, чтобы сохранить новую версию."
+                : "Срок написания писем завершён.";
+          }
+          return;
+        }
+        mailTo = result.email || mailTo || sessionGet("archive-email") || "";
+        versions.push({ text: value });
+        tabs[tab] = versions;
+        paintLetter();
+        if (status) status.textContent = `${LETTER_KEYS[tab] || "Письмо"} уйдёт ${SEND_AT} на ${mailTo}.`;
+      })
+      .catch(() => {
+        saveButton.disabled = false;
+        if (status) status.textContent = "Не удалось отправить. Войдите ещё раз.";
+      });
   });
   document.querySelector("#skipLetters")?.addEventListener("click", () => {
     const deck = document.querySelector<HTMLElement>("#archivePage");
@@ -420,7 +418,18 @@ export function bootYearArchive() {
   paintLetter();
 
   document.querySelector("#psych")?.addEventListener("click", (event) => {
-    (event.currentTarget as HTMLElement).classList.toggle("plain");
+    const button = event.currentTarget as HTMLElement;
+    button.classList.add("pressed");
+    const note = document.querySelector<HTMLElement>("#donate");
+    if (!note) return;
+    note.hidden = false;
+    note.classList.remove("play");
+    void note.offsetWidth;
+    note.classList.add("play");
+    window.setTimeout(() => {
+      note.hidden = true;
+      note.classList.remove("play");
+    }, 2400);
   });
 
   document.querySelector("#openArchive")?.addEventListener("click", () => {
@@ -443,9 +452,6 @@ export function bootYearArchive() {
     );
   });
 
-  document.querySelector("#downloadRecap")?.addEventListener("click", () => {
-    void drawPoster();
-  });
   document.querySelector("#closePoster")?.addEventListener("click", () => {
     const overlay = document.querySelector<HTMLElement>("#posterOverlay");
     if (overlay) overlay.hidden = true;
@@ -574,9 +580,14 @@ export function bootYearArchive() {
       });
       if (reduceMotion) {
         t0 -= 100000;
+        line1.classList.add("wave");
+        line2.classList.add("show");
         armPaw();
         return;
       }
+      const waveMs = 480 + line1.querySelectorAll(".ch").length * 36;
+      timers.push(window.setTimeout(() => line1.classList.add("wave"), T_SIT + 200));
+      timers.push(window.setTimeout(() => line2.classList.add("show"), T_SIT + 200 + waveMs));
       for (let i = 0; i < 9; i += 1) timers.push(window.setTimeout(burst, T_FW + i * 650));
       timers.push(window.setTimeout(armPaw, T_FW + 2200));
     };
@@ -592,24 +603,12 @@ export function bootYearArchive() {
       ctx.setTransform(k, 0, 0, k, 0, 0);
       ctx.imageSmoothingQuality = "high";
       ctx.clearRect(0, 0, W, H);
-      const sky = ctx.createLinearGradient(0, 0, 0, H);
-      sky.addColorStop(0, "#050d09");
-      sky.addColorStop(1, "#0c1d15");
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, W, H);
-      const lamp = ctx.createRadialGradient(TX + 200, TY + 40, 6, TX + 200, TY + 90, 280);
-      lamp.addColorStop(0, "rgba(255, 228, 168, .62)");
-      lamp.addColorStop(0.45, "rgba(255, 206, 120, .16)");
-      lamp.addColorStop(1, "rgba(255, 206, 120, 0)");
-      ctx.fillStyle = lamp;
-      ctx.fillRect(0, 0, W, H);
-      const wash = ctx.createRadialGradient(W / 2, H * 0.42, 20, W / 2, H * 0.5, 340);
-      wash.addColorStop(0, "rgba(255, 214, 140, .14)");
-      wash.addColorStop(1, "rgba(255, 214, 140, 0)");
-      ctx.fillStyle = wash;
-      ctx.fillRect(0, 0, W, H);
+      ctx.save();
+      ctx.translate(W / 2, TY + 120);
+      ctx.scale(1.46, 1.46);
+      ctx.translate(-W / 2, -(TY + 120));
       ctx.globalAlpha = Math.min(1, t / 700);
-      ctx.drawImage(tree, TX, TY);
+      ctx.drawImage(treePlate, TX, TY);
       spark.forEach((dot) => {
         const alpha = 0.28 + 0.72 * Math.abs(Math.sin(t / 420 + dot.p));
         ctx.globalAlpha = Math.min(1, t / 700) * alpha;
@@ -622,15 +621,13 @@ export function bootYearArchive() {
       });
       ctx.shadowBlur = 0;
       ctx.globalAlpha = 1;
-      if (t >= T_SIT) {
-        const frame = 3 + Math.min(12, Math.floor((t - T_SIT) / FR));
-        part(sheet, (frame % 4) * TW, (frame >> 2) * TH, TW, TH, 0, 0);
-      } else if (t >= T_W0) {
-        const e = (t - T_W0) / WALK;
-        const distance = 290 * (1 - e * (2 - e) * 0.85 - 0.15 * e);
-        const phase = (t - T_W0) / 170;
-        const pose = [0, 1, 2, 1][Math.floor(phase) % 4] ?? 0;
-        const bob = -Math.abs(Math.sin(phase * Math.PI)) * 2.5;
+      if (t >= T_W0) {
+        const walking = t < T_SIT;
+        const e = walking ? (t - T_W0) / WALK : 1;
+        const distance = walking ? 290 * (1 - e * (2 - e) * 0.85 - 0.15 * e) : 18;
+        const phase = walking ? (t - T_W0) / 170 : 0;
+        const pose = walking ? [0, 1, 2, 1][Math.floor(phase) % 4] ?? 0 : 1;
+        const bob = walking ? -Math.abs(Math.sin(phase * Math.PI)) * 2.5 : 0;
         const black = boxes[pose].b;
         const white = boxes[pose].w;
         part(
@@ -652,6 +649,7 @@ export function bootYearArchive() {
           237 - (white[3] - white[1]) + bob,
         );
       }
+      ctx.restore();
       fireworks = fireworks.filter((sparkle) => (sparkle.l += dt) < sparkle.L);
       ctx.globalCompositeOperation = "lighter";
       fireworks.forEach((sparkle) => {
@@ -702,8 +700,27 @@ export function bootYearArchive() {
     });
     sheet.src = "/year/finale-sheet.png";
     tree.src = "/year/finale-tree.png";
+    const knockBlack = (img: CanvasImageSource, width: number, height: number) => {
+      const plate = document.createElement("canvas");
+      plate.width = width;
+      plate.height = height;
+      const pen = plate.getContext("2d");
+      if (!pen) return img;
+      pen.drawImage(img, 0, 0, width, height);
+      const pixels = pen.getImageData(0, 0, width, height);
+      const data = pixels.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const max = Math.max(data[i], data[i + 1], data[i + 2]);
+        if (max < 22) data[i + 3] = 0;
+        else if (max < 48) data[i + 3] = Math.round(((max - 22) / 26) * data[i + 3]);
+      }
+      pen.putImageData(pixels, 0, 0);
+      return plate;
+    };
+    let treePlate: CanvasImageSource = tree;
     void Promise.all([sheet.decode(), tree.decode()])
       .then(() => {
+        treePlate = knockBlack(tree, tree.naturalWidth, tree.naturalHeight);
         fit();
         ready = true;
         started = true;
@@ -735,6 +752,56 @@ export function bootYearArchive() {
         dots.append(mark);
       });
       paintDots(0);
+    }
+    if (dots) {
+      let dragging = false;
+      const jump = (index: number) => {
+        const list = screens();
+        const screen = list[index];
+        if (!screen || deck.hidden) return;
+        list.forEach((node) => node.classList.remove("is-active"));
+        deck.scrollTo({ top: screen.offsetTop, behavior: "auto" });
+        screen.classList.add("is-active");
+        paintDots(index);
+      };
+      const scrub = (clientY: number) => {
+        const rect = dots.getBoundingClientRect();
+        const ratio = rect.height ? (clientY - rect.top) / rect.height : 0;
+        const list = screens();
+        const index = Math.round(Math.min(1, Math.max(0, ratio)) * Math.max(0, list.length - 1));
+        jump(index);
+      };
+      const pointY = (event: Event) => {
+        if ("touches" in event && (event as TouchEvent).touches[0]) return (event as TouchEvent).touches[0].clientY;
+        return (event as MouseEvent).clientY;
+      };
+      const onDown = (event: Event) => {
+        dragging = true;
+        scrub(pointY(event));
+      };
+      const onMove = (event: Event) => {
+        if (!dragging) return;
+        scrub(pointY(event));
+      };
+      const onUp = () => {
+        dragging = false;
+      };
+      dots.addEventListener("mousedown", onDown);
+      dots.addEventListener("touchstart", onDown);
+      dots.addEventListener("mousemove", onMove);
+      dots.addEventListener("touchmove", onMove);
+      dots.addEventListener("mouseup", onUp);
+      dots.addEventListener("mouseleave", onUp);
+      dots.addEventListener("touchend", onUp);
+      cleanups.push(() => {
+        dots.removeEventListener("mousedown", onDown);
+        dots.removeEventListener("touchstart", onDown);
+        dots.removeEventListener("mousemove", onMove);
+        dots.removeEventListener("touchmove", onMove);
+        dots.removeEventListener("mouseup", onUp);
+        dots.removeEventListener("mouseleave", onUp);
+        dots.removeEventListener("touchend", onUp);
+      });
     }
     const go = (dir: number) => {
       const letters = document.querySelector<HTMLElement>("#letterPage");
@@ -836,19 +903,21 @@ export function bootYearArchive() {
 
   document.querySelector("#logout")?.addEventListener("click", () => {
     sessionSet("archive-open", "0");
-    const site = document.querySelector<HTMLElement>("#site");
-    const login = document.querySelector<HTMLElement>("#login");
-    if (site) {
-      site.hidden = true;
-      site.classList.remove("ready", "archive-open");
-    }
-    if (login) login.hidden = false;
-    window.scrollTo({ top: 0 });
+    void signOut("/").catch(() => {
+      const site = document.querySelector<HTMLElement>("#site");
+      const login = document.querySelector<HTMLElement>("#login");
+      if (site) {
+        site.hidden = true;
+        site.classList.remove("ready", "archive-open");
+      }
+      if (login) login.hidden = false;
+    });
   });
 
-  if (sessionGet("archive-open") === "1") {
-    openSite(sessionGet("archive-email") || "");
-  }
+  void authClient.getSession().then((session) => {
+    const email = session.data?.user?.email;
+    if (email) openSite(email);
+  });
 
   return () => {
     dead = true;
